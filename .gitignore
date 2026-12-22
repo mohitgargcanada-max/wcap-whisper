@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.ini
+*.exe
+*.log
+*.mp4
+*.wav
+*.txt
+!requirements.txt
+models/
+*.part
+.ruff_cache/
