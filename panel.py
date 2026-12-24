@@ -63,7 +63,7 @@ def recording():
             return f
 
 
-def icon(red):
+def icon(red, color=None):
     pixels = (c.c_uint * 1024)()
     mask = (c.c_ubyte * 128)()
     for i in range(1024):
@@ -74,7 +74,7 @@ def icon(red):
             pixels[i] = (
                 0xFFFFFFFF
                 if x * x + y * y > 182
-                else (0xFFEF233C if red else 0xFF64748B)
+                else (color or (0xFFEF233C if red else 0xFF64748B))
             )
     u.CreateIcon.restype = P
     return u.CreateIcon(None, 32, 32, 1, 32, mask, pixels)
@@ -97,10 +97,13 @@ if "--check" in sys.argv:
     print(monitors(), recording(), icons)
     sys.exit()
 title = "Wcap recording controls"
+SHOW = u.RegisterWindowMessageW("WcapWhisper.ShowControls")
 old = u.FindWindowW(None, title)
 if old and "--test-ui" not in sys.argv:
-    u.ShowWindow(old, 9)
-    u.SetForegroundWindow(old)
+    pid = w.DWORD()
+    u.GetWindowThreadProcessId(old, c.byref(pid))
+    u.AllowSetForegroundWindow(pid.value)
+    u.PostMessageW(old, SHOW, 0, 0)
     sys.exit()
 if "--test-ui" not in sys.argv and not wcap():
     subprocess.Popen([str(here / "wcap-x64.exe")], cwd=here)
@@ -144,9 +147,12 @@ screens = {}
 def refresh():
     global screens
     screens = monitors()
-    source["values"] = [zoom, *screens]
-    if source.get() not in source["values"]:
-        source.set(zoom)
+    source["values"] = [*screens, zoom]
+    if not source.get() and screens:
+        main = next((name for name in screens if name.endswith("(main)")), None)
+        source.set(main or next(iter(screens)))
+    elif source.get() not in source["values"]:
+        source.set("")
 
 
 refresh()
@@ -177,7 +183,22 @@ note = label(" ", 9, "#bed0e7")
 note.grid(row=5, column=0, columnspan=2, sticky="w", pady=(7, 0))
 
 
+paused = False
+pausing = False
+starting_until = 0
+cursor_move = None
+
+
+def restore_cursor(original, center):
+    current = w.POINT()
+    if u.GetCursorPos(c.byref(current)) and (current.x, current.y) == center:
+        u.SetCursorPos(original.x, original.y)
+
+
 def start():
+    global starting_until, cursor_move
+    if starting_until or pausing or session.job:
+        return
     if not videos.is_dir():
         return note.config(text="Choose an available save folder.")
     if not wcap():
@@ -195,35 +216,46 @@ def start():
         time.sleep(0.25)
         if u.GetForegroundWindow() != z:
             return note.config(text="Could not focus Zoom. Try again.")
-        u.PostMessageW(wcap(), 0x312, 1, 0)
+        if not u.PostMessageW(wcap(), 0x312, 1, 0):
+            return note.config(text="Wcap did not receive the start command.")
     else:
-        if target not in monitors():
-            return refresh()
-        a, b, d, e, _ = monitors()[target]
+        displays = monitors()
+        if target not in displays:
+            refresh()
+            return note.config(text="Select an available screen and try again.")
+        a, b, d, e, _ = displays[target]
         pt = w.POINT()
-        u.GetCursorPos(c.byref(pt))
-        try:
-            if not u.SetCursorPos((a + d) // 2, (b + e) // 2):
-                return
-            u.SendMessageW(wcap(), 0x312, 2, 0)
-        finally:
-            u.SetCursorPos(pt.x, pt.y)
+        if not u.GetCursorPos(c.byref(pt)):
+            return note.config(text="Could not locate the cursor.")
+        # Wcap selects the monitor under the pointer when it handles WM_HOTKEY.
+        if not (a <= pt.x < d and b <= pt.y < e):
+            center = ((a + d) // 2, (b + e) // 2)
+            if not u.SetCursorPos(*center):
+                return note.config(text="Could not select this screen. Try again.")
+            cursor_move = (pt, center)
+        if not u.PostMessageW(wcap(), 0x312, 2, 0):
+            if cursor_move:
+                restore_cursor(*cursor_move)
+                cursor_move = None
+            return note.config(text="Wcap did not receive the start command.")
+    starting_until = time.monotonic() + 8
+    action.config(state="disabled")
     note.config(text="Starting…")
-    root.after(
-        3500,
-        lambda: (
-            None
-            if recording()
-            else note.config(text="No recording detected. Check Wcap.")
-        ),
-    )
 
 
-def stop():
-    if wcap():
-        u.PostMessageW(wcap(), 1026, 0, 0)
-    session.finish()
-    note.config(text="Stopping video…")
+def stop(pause=False):
+    global paused, pausing
+    if starting_until:
+        return
+    if recording():
+        if not u.PostMessageW(wcap(), 1026, 0, 0):
+            return note.config(text="Stop failed. Try Wcap from the tray.")
+        pausing = pause
+        session.finish()
+        note.config(text="Pausing…" if pause else "Stopping video…")
+    elif paused and not pause:
+        paused = False
+        note.config(text="Recording saved.")
 
 
 action = tk.Button(
@@ -235,7 +267,9 @@ action = tk.Button(
     pady=7,
     cursor="hand2",
 )
-action.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(13, 0))
+action.grid(row=4, column=0, sticky="ew", pady=(13, 0))
+pause_button = ttk.Button(root, text="Pause", command=lambda: stop(True))
+pause_button.grid(row=4, column=1, sticky="nsew", padx=(8, 0), pady=(13, 0))
 from tkinter import filedialog, messagebox
 
 from sessions import Session, changefolder
@@ -294,7 +328,7 @@ def begin(f):
 
 def update_session(f):
     global previous
-    action.config(state="disabled" if not f and session.job else "normal")
+    action.config(state="disabled" if not f and (session.job or starting_until) else "normal")
     if f != previous:
         if previous:
             session.finish()
@@ -325,7 +359,7 @@ def update_session(f):
     )
     if not available:
         whisperStatus.config(text="Run Setup.cmd and choose Y to install Whisper.")
-    change.config(state="disabled" if f else "normal")
+    change.config(state="disabled" if f or starting_until else "normal")
     current = session.file
     view.config(state="normal" if current and current.exists() else "disabled")
 
@@ -337,10 +371,14 @@ def open_txt():
 
 
 def close():
-    if session.job or recording():
-        root.iconify()
+    if starting_until or recording() or paused:
+        root.deiconify()
+        root.lift()
+        note.config(text="Stop recording before closing the controls.")
+    elif session.job:
+        note.config(text="Wait for the transcript before closing.")
     else:
-        root.destroy()
+        root.withdraw()
 
 
 root.protocol("WM_DELETE_WINDOW", close)
@@ -381,12 +419,23 @@ prev = -1
 
 
 def poll():
-    global last, changed, prev, videos
+    global last, changed, prev, videos, starting_until, cursor_move, paused, pausing
     root.after(750, poll)
     if getfolder() != videos:
         videos = getfolder()
         location.config(text=str(videos))
     f = recording()
+    if f:
+        paused = False
+        starting_until = 0
+    elif pausing:
+        paused, pausing = True, False
+    elif starting_until and time.monotonic() >= starting_until:
+        starting_until = 0
+        note.config(text="No MP4 detected. Check Wcap and the save folder.")
+    if cursor_move and not starting_until:
+        restore_cursor(*cursor_move)
+        cursor_move = None
     update_session(f)
     if f:
         stat = f.stat()
@@ -405,9 +454,9 @@ def poll():
             fg="#ff626b",
         )
         detail.config(text=f.name)
-    if last != (f, wcap()):
+    if last != (f, wcap(), paused):
         ok = tray(bool(f))
-        last = (f, wcap()) if ok else None
+        last = (f, wcap(), paused) if ok else None
         source.config(state="disabled" if f else "readonly")
         identifyBtn.config(state="disabled" if f else "normal")
         if f:
@@ -420,11 +469,27 @@ def poll():
             note.config(text="Captures speaker audio. No microphone.")
         if not ok and wcap():
             note.config(text="Tray update unavailable.")
+    if paused:
+        status.config(text="Ⅱ  PAUSED", fg="#ffce72")
+        detail.config(text="Resume starts a new MP4 clip")
+        action.config(text="▶   Resume", command=start)
+        if not starting_until:
+            note.config(text="Paused • Clip saved. Resume or stop.")
+    if paused or starting_until:
+        source.config(state="disabled")
+        change.config(state="disabled")
+    pause_button.config(text="Stop" if paused else "Pause",
+                        command=stop if paused else pause_recording,
+                        state="normal" if (paused or f) and not starting_until and not pausing else "disabled")
+    update_bar(f)
+
+
+def pause_recording():
+    stop(True)
 
 
 root.update_idletasks()
 root.geometry("+22+48")
-u.SetWindowDisplayAffinity(u.GetParent(root.winfo_id()), 0x11)
 if "--test-ui" in sys.argv:
     root.withdraw()
     import tempfile
@@ -444,7 +509,41 @@ if "--test-ui" in sys.argv:
         check.invoke()
         assert started == [recording()]
         print("Checkbox on/off and managed launch passed")
+        affinity = w.DWORD()
+        assert u.GetWindowDisplayAffinity(u.GetParent(root.winfo_id()), c.byref(affinity))
+        assert affinity.value == 0, "Controls hidden from remote and captured views"
+        root.deiconify()
+        root.update()
+        close()
+        root.update()
+        assert root.state() == "normal", "Close hid the controls during capture"
+        monitors = lambda: {
+            "Screen 1": (-1920, 0, 0, 1080, "1"),
+            "Screen 2   (main)": (0, 0, 1920, 1080, "2"),
+        }
+        source.set("")
+        refresh()
+        assert source.get() == "Screen 2   (main)"
+        source.set("Screen 1")
+        refresh()
+        assert source.get() == "Screen 1"
+        from unittest.mock import Mock
+
+        u = Mock()
+        u.FindWindowW.return_value = 42
+        recording = lambda: None
+        videos = Path(d)
+        start()
+        start()
+        u.SetCursorPos.assert_called_once_with(-960, 540)
+        u.PostMessageW.assert_called_once_with(42, 0x312, 2, 0)
+        print("Main display, secondary selection and single queued start passed")
     root.destroy()
 else:
+    from controls import Controls
+    controls = Controls(root, SHOW, icon(False, 0xFF1674EB), start, pause_recording, stop, folder,
+                        lambda: bool(starting_until or paused or recording() or session.job))
+    update_bar = lambda f: controls.update(bool(f), paused, bool(starting_until or pausing),
+                                           bool(session.job), clock["text"])
     poll()
     root.mainloop()

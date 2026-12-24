@@ -24,7 +24,7 @@ Record a Windows display or a Zoom Webinar window to MP4 and optionally save a t
 
 Only record and transcribe with permission. **All audio playing through the Windows default output can be captured**, including notifications and other apps. The default setup excludes your microphone. In Zoom, select **Same as System** for the speaker. Choose a local folder outside cloud sync if you want files to stay on the PC.
 
-1. Choose **Zoom Webinar window** or use **Identify** to select a display. The Zoom shortcut expects the English window title “Zoom Webinar”. For regular meetings, other languages or a separate screen-share window, choose a display. Everything visible on that display may be recorded.
+1. The panel starts on the Windows main display. Use **Identify** to choose a different screen. Wait for **RECORDING** before moving the mouse to another display. Everything visible on the selected display can appear in the video. Speaker audio includes other displays. For window-only capture, choose **Zoom Webinar window** with the English title “Zoom Webinar”.
 2. Use **Change** while idle to choose a folder. The default is your Windows Videos folder. Changing folders reloads the idle Wcap process.
 3. Check **Whisper with recording** before starting. Click **Start recording** and confirm the timer and file size advance. Play 30 seconds of speech and keep the target visible.
 4. Click **Stop recording**. Wait for **Transcript saved** if enabled. Use **Open folder** to check playback and **Open TXT** to review the transcript.
@@ -39,7 +39,8 @@ The initial settings cap video at 1920 × 1080 and 15 fps, targeting 1,000 kbps 
 - **No speech** — check the default playback device before starting. Transcription uses speaker loopback independently of the video.
 - **No progress** — check free space and folder access. The panel detects Wcap’s timestamped MP4 by its open file handle. Another program locking a recent recording can affect detection.
 - **Checksum mismatch** — stop and verify the upstream build. The launcher targets Wcap build aa25ccb and uses its internal Windows messages. Newer builds may require changes.
-- **Closing the panel** during recording minimizes it. Use Stop recording to finish. Exit Wcap separately from its tray menu when done.
+- **Floating controls.** Drag the timer to move the toolbar. Minimize the panel and use Controls or the blue WCap Whisper tray icon to restore it. Right-click the blue icon for Show controls, Open recordings folder and Exit controls. Move both windows to another display to keep them out of the recording.
+- **Pause** saves the current clip and ends its transcription. Resume starts a separate timestamped MP4 on the same source, with its own TXT if Whisper is enabled. Wait for Whisper to finish before resuming.
 
 ## Local checks
 
