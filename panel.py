@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 import tkinter as tk
+from concurrent.futures import ThreadPoolExecutor
+from clips import finalize
 from pathlib import Path
 from tkinter import ttk
 
@@ -185,6 +187,13 @@ note.grid(row=5, column=0, columnspan=2, sticky="w", pady=(7, 0))
 
 paused = False
 pausing = False
+parts = []
+texts = []
+saving = None
+worker = ThreadPoolExecutor(max_workers=1)
+elapsed_before = 0
+elapsed = 0
+prior_size = 0
 starting_until = 0
 cursor_move = None
 
@@ -197,7 +206,7 @@ def restore_cursor(original, center):
 
 def start():
     global starting_until, cursor_move
-    if starting_until or pausing or session.job:
+    if starting_until or pausing or session.job or saving or (parts and not paused):
         return
     if not videos.is_dir():
         return note.config(text="Choose an available save folder.")
@@ -255,7 +264,7 @@ def stop(pause=False):
         note.config(text="Pausing…" if pause else "Stopping video…")
     elif paused and not pause:
         paused = False
-        note.config(text="Recording saved.")
+        note.config(text="Finishing recording…")
 
 
 action = tk.Button(
@@ -321,6 +330,8 @@ def begin(f):
         return
     try:
         session.launch(f)
+        if f in parts:
+            texts.append(session.file)
     except OSError:
         enabled.set(False)
         whisperStatus.config(text="Could not start Whisper. Check the folder.")
@@ -371,7 +382,9 @@ def open_txt():
 
 
 def close():
-    if starting_until or recording() or paused:
+    if saving:
+        note.config(text="Please wait while the recording is saved.")
+    elif starting_until or recording() or paused:
         root.deiconify()
         root.lift()
         note.config(text="Stop recording before closing the controls.")
@@ -412,6 +425,9 @@ change.grid(row=8, column=1, sticky="e")
 location = label(str(videos), 9)
 location.config(wraplength=335, justify="left")
 location.grid(row=9, column=0, columnspan=2, sticky="w", pady=(4, 0))
+label("Meeting title (optional)", 9, "#bfcede", True).grid(row=10, column=0, sticky="w", pady=(8, 2))
+meeting = ttk.Entry(root, width=38)
+meeting.grid(row=11, column=0, columnspan=2, sticky="ew")
 
 last = None
 changed = 0
@@ -420,16 +436,40 @@ prev = -1
 
 def poll():
     global last, changed, prev, videos, starting_until, cursor_move, paused, pausing
+    global elapsed_before, elapsed, prior_size, saving
     root.after(750, poll)
     if getfolder() != videos:
         videos = getfolder()
         location.config(text=str(videos))
     f = recording()
+    if saving and saving.done():
+        meeting.config(state="normal")
+        try:
+            saved = saving.result()
+            status.config(text="Saved", fg="#80dec4")
+            detail.config(text=saved.name, wraplength=320)
+            note.config(text="Open folder to view the recording.")
+            if texts:
+                session.file = saved.with_suffix(".txt")
+            meeting.delete(0, tk.END)
+            if session.file and session.file.exists():
+                view.config(state="normal")
+        except Exception as exc:
+            status.config(text="Save failed", fg="#ff747d")
+            messagebox.showerror("Recording", f"Check the original files in {videos}.\n{exc}", parent=root)
+        saving = None
+        parts.clear()
+        texts.clear()
+        elapsed_before = prior_size = 0
     if f:
+        if starting_until and f not in parts:
+            parts.append(f)
+            prior_size = sum(p.stat().st_size for p in parts[:-1] if p.exists())
         paused = False
         starting_until = 0
     elif pausing:
         paused, pausing = True, False
+        elapsed_before = elapsed
     elif starting_until and time.monotonic() >= starting_until:
         starting_until = 0
         note.config(text="No MP4 detected. Check Wcap and the save folder.")
@@ -442,11 +482,11 @@ def poll():
         if prev != stat.st_size:
             changed = time.monotonic()
         prev = stat.st_size
-        elapsed = max(0, int(time.time() - stat.st_ctime))
+        elapsed = elapsed_before + max(0, int(time.time() - stat.st_ctime))
         clock.config(
             text="%02d:%02d:%02d" % (elapsed // 3600, elapsed // 60 % 60, elapsed % 60)
         )
-        size.config(text=f"{prev / 1e6:,.1f} MB")
+        size.config(text=f"{(prior_size + prev) / 1e6:,.1f} MB")
         status.config(
             text="●  RECORDING"
             if time.monotonic() - changed < 12
@@ -471,10 +511,19 @@ def poll():
             note.config(text="Tray update unavailable.")
     if paused:
         status.config(text="Ⅱ  PAUSED", fg="#ffce72")
-        detail.config(text="Resume starts a new MP4 clip")
+        detail.config(text="Resume continues this recording")
         action.config(text="▶   Resume", command=start)
         if not starting_until:
-            note.config(text="Paused • Clip saved. Resume or stop.")
+            note.config(text="Paused • Stop to save one MP4.")
+    if parts and not (f or paused or starting_until or session.job or saving):
+        saving = worker.submit(finalize, parts.copy(), texts.copy(), meeting.get())
+    meeting.config(state="disabled" if parts or f or starting_until else "normal")
+    if parts and not (f or paused or starting_until):
+        action.config(state="disabled")
+        change.config(state="disabled")
+        status.config(text="Saving…", fg="#ffce72")
+        detail.config(text="Finishing video and transcript")
+        view.config(state="disabled")
     if paused or starting_until:
         source.config(state="disabled")
         change.config(state="disabled")
@@ -482,6 +531,9 @@ def poll():
                         command=stop if paused else pause_recording,
                         state="normal" if (paused or f) and not starting_until and not pausing else "disabled")
     update_bar(f)
+    if parts and not (f or paused or starting_until):
+        controls.timer.config(text="Saving…")
+        controls.play.config(state="disabled")
 
 
 def pause_recording():
@@ -542,7 +594,7 @@ if "--test-ui" in sys.argv:
 else:
     from controls import Controls
     controls = Controls(root, SHOW, icon(False, 0xFF1674EB), start, pause_recording, stop, folder,
-                        lambda: bool(starting_until or paused or recording() or session.job))
+                        lambda: bool(parts or starting_until or paused or recording() or session.job))
     update_bar = lambda f: controls.update(bool(f), paused, bool(starting_until or pausing),
                                            bool(session.job), clock["text"])
     poll()

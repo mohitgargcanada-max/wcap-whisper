@@ -1,54 +1,87 @@
-# Wcap Whisper
+<div align="center">
 
-Record a Windows display or a Zoom Webinar window to MP4 and optionally save a timestamped transcript alongside it. Start and stop from a small desktop panel without using Print Screen.
+# WCap Whisper · Windows Recording & Local Whisper Transcription
 
-**Recording engine by [mmozeiko](https://github.com/mmozeiko).** This independent companion uses [Wcap](https://github.com/mmozeiko/wcap) unchanged. Wcap handles screen capture, audio capture and MP4 encoding. Its original source is available under [the Unlicense](https://github.com/mmozeiko/wcap/blob/master/LICENSE). The installer downloads the original executable separately.
+### By [Mohit Garg](https://github.com/mohitgargcanada-max) · Original [Wcap](https://github.com/mmozeiko/wcap) by [Mārtiņš Možeiko](https://github.com/mmozeiko)
 
-## What this project adds
+[Download ZIP](https://github.com/mohitgargcanada-max/wcap-whisper/archive/refs/heads/main.zip) · [Setup](#setup) · [Transcription](#local-whisper-transcription) · [Credits](#credits)
 
-- An always-on-top panel with elapsed time, file size, a red recording indicator and a Stop button.
-- A monitor picker with display numbers, resolutions and an Identify button.
-- A shortcut for the Zoom Webinar window and a red Wcap tray icon during recording.
-- An output folder picker, Open folder and Open TXT.
-- Optional local speech recognition using [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Whisper](https://github.com/openai/whisper) and [PyAudioWPatch](https://github.com/s0d3s/PyAudioWPatch). The checkbox remembers your choice.
+![Floating toolbar with Start, Pause, Stop, Folder, Controls and Hide](docs/toolbar.png)
 
-## Set up another PC
+</div>
 
-1. Use Windows 10 or 11 x64. Install [64-bit Python 3.12](https://www.python.org/downloads/release/python-31210/) with the Python launcher and Tcl/Tk. This version provides the audioop module used here.
-2. [Download the ZIP](https://github.com/mohitgargcanada-max/wcap-whisper/archive/refs/heads/main.zip) and **extract all files** to a writable local folder. Keep the files together.
-3. Exit any other Wcap instance after finishing existing recordings. Double-click **Setup.cmd**. Setup creates a private Python environment and checks the upstream Wcap executable against the SHA-256 in install.py.
-4. Choose **Y** for transcription or **N** for video only. The multilingual [medium model](https://huggingface.co/Systran/faster-whisper-medium) needs roughly 1.5 GB plus the Python packages. Setup needs internet access. Run setup again to add Whisper later.
-5. Double-click **Start.cmd**. Launching the panel alone does not start a recording.
+Record a meeting, webinar or walkthrough on one display while you work on another. Pause for a break, resume on the same screen and press **Stop** to save one MP4. Turn on Whisper to get a searchable, timestamped text file alongside it.
 
-## Make a test recording
+## What you get
 
-Only record and transcribe with permission. **All audio playing through the Windows default output can be captured**, including notifications and other apps. The default setup excludes your microphone. In Zoom, select **Same as System** for the speaker. Choose a local folder outside cloud sync if you want files to stay on the PC.
+| Feature | How it works |
+| --- | --- |
+| Display selection | Start on the Windows main display or use **Identify** to choose another monitor. A window-only option is available for Zoom Webinar. |
+| Floating controls | Drag the timer to move the toolbar. Start, pause, resume or stop without reopening the panel. |
+| One recording | Paused time is omitted. FFmpeg joins compatible segments without re-encoding and the app checks packet counts and duration. |
+| Local transcription | The multilingual Whisper medium model runs on your CPU. No transcription API key is needed. |
+| Organized files | Add a meeting title and get a daily sequence number with matching video and transcript names. |
 
-1. The panel starts on the Windows main display. Use **Identify** to choose a different screen. Wait for **RECORDING** before moving the mouse to another display. Everything visible on the selected display can appear in the video. Speaker audio includes other displays. For window-only capture, choose **Zoom Webinar window** with the English title “Zoom Webinar”.
-2. Use **Change** while idle to choose a folder. The default is your Windows Videos folder. Changing folders reloads the idle Wcap process.
-3. Check **Whisper with recording** before starting. Click **Start recording** and confirm the timer and file size advance. Play 30 seconds of speech and keep the target visible.
-4. Click **Stop recording**. Wait for **Transcript saved** if enabled. Use **Open folder** to check playback and **Open TXT** to review the transcript.
+## Setup
 
-A recording named `20260115_143000.mp4` produces `20260115_143000.txt` in the same folder. The TXT contains local clock times. Whisper processes speaker audio in approximately ten-second chunks. Startup may miss the first few seconds. Slow CPUs can lag behind. Review names and numbers before relying on the text.
+Use **Windows 10 or 11 x64** and [64-bit Python 3.12](https://www.python.org/downloads/release/python-31210/) with the Python launcher and Tcl/Tk. This version includes the audioop module used for transcription.
 
-## Recording size and troubleshooting
+1. [Download the repository](https://github.com/mohitgargcanada-max/wcap-whisper/archive/refs/heads/main.zip) and extract it to a writable folder. Keep the files together.
+2. Install [FFmpeg](https://ffmpeg.org/download.html) with FFprobe for pause and resume. Check that both `ffmpeg -version` and `ffprobe -version` work in a new terminal.
+3. Finish any active recording and exit other Wcap instances. Double-click **Setup.cmd**. Setup creates a private Python environment and verifies the upstream Wcap executable against the SHA-256 in `install.py`.
+4. Choose **Y** for local transcription or **N** for video only. The first setup needs internet access. The [Whisper medium model](https://huggingface.co/Systran/faster-whisper-medium) requires about 1.5 GB plus dependencies. Run setup again to add Whisper later.
+5. Double-click **Start.cmd** to open the controls. Recording starts only when you press **Start**.
 
-The initial settings cap video at 1920 × 1080 and 15 fps, targeting 1,000 kbps H.264 video and 96 kbps AAC audio. That works out to about 493 MB per hour at the target rates. Actual size varies. Use Wcap’s tray settings for bitrate changes. Keep fragmented MP4 enabled for progress updates.
+## Record a meeting
 
-- **Whisper unavailable** — rerun Setup.cmd, choose Y and check for a successful model load. For missing runtime DLLs, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **No speech** — check the default playback device before starting. Transcription uses speaker loopback independently of the video.
-- **No progress** — check free space and folder access. The panel detects Wcap’s timestamped MP4 by its open file handle. Another program locking a recent recording can affect detection.
-- **Checksum mismatch** — stop and verify the upstream build. The launcher targets Wcap build aa25ccb and uses its internal Windows messages. Newer builds may require changes.
-- **Floating controls.** Drag the timer to move the toolbar. Minimize the panel and use Controls or the blue WCap Whisper tray icon to restore it. Right-click the blue icon for Show controls, Open recordings folder and Exit controls. Move both windows to another display to keep them out of the recording.
-- **Pause** saves the current clip and ends its transcription. Resume starts a separate timestamped MP4 on the same source, with its own TXT if Whisper is enabled. Wait for Whisper to finish before resuming.
+1. Choose a screen and check the save folder. The default is your Windows Videos folder. Use **Change** while idle to choose a different location.
+2. Enter an optional **Meeting title** and select **Whisper with recording** if you want a transcript.
+3. Click **Start recording**. Wait for the red recording indicator and a growing file size before moving to another monitor.
+4. Use **Pause** and **Resume** as needed. Wait for Whisper to finish processing before resuming. Keep the display resolution and audio settings consistent.
+5. Click **Stop** and wait for **Saved**. Use **Folder** to open the result or **Open TXT** to read the transcript.
+
+For a meeting titled *Team Review*, the first recording of the day produces these files.
+
+```text
+2026-12-24 - 001 - Team Review.mp4
+2026-12-24 - 001 - Team Review.txt
+```
+
+Numbering follows the highest existing number for the recording's start date in that folder. A blank title becomes *Recording*. Temporary segments may be visible until saving finishes. Allow enough disk space for the segments and the final video.
+
+> **Privacy** — Record with permission. Everything visible on the selected screen can appear in the video, including the controls. Move them to another monitor or hide the toolbar with **×**. System audio can include notifications and apps on other displays. The default setup excludes microphone input.
+
+## Local Whisper transcription
+
+[PyAudioWPatch](https://github.com/s0d3s/PyAudioWPatch) captures the default Windows playback device. [faster-whisper](https://github.com/SYSTRAN/faster-whisper) processes speech in roughly ten-second chunks using [OpenAI Whisper](https://github.com/openai/whisper) locally. The app writes plain text with local clock times. After setup, the transcription process uses local model files.
+
+For Zoom, set the speaker to **Same as System**. Speech heard through your speakers or headphones is available for transcription. Your own voice may be absent unless it also plays through that output. Startup can miss the first few seconds, and slower CPUs may take time to finish. Review names and numbers before relying on the transcript.
+
+## Controls and troubleshooting
+
+- **Restore controls** — Click **Controls** on the floating toolbar or the blue WCap Whisper tray icon. Right-click that icon for **Show controls**, **Open recordings folder** or **Exit controls**.
+- **Zoom window unavailable** — Window capture expects the English title *Zoom Webinar*. Choose a display for regular meetings, other languages or a separate screen-share window.
+- **No recording progress** — Check free space and folder access. Keep fragmented MP4 enabled. The panel detects time-stamped MP4 files by their open file handles. Another app locking a recent recording can affect detection.
+- **Save failed** — Keep the original timestamped files. Check FFmpeg and FFprobe availability, disk space and whether video or audio settings changed between segments.
+- **Whisper unavailable** — Rerun setup and choose **Y**. For missing runtime DLLs, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Checksum mismatch** — Stop and verify the upstream build. The panel targets Wcap build `aa25ccb` and uses its internal Windows messages.
+
+The initial settings cap video at 1920 × 1080 and 15 fps, targeting 1,000 kbps H.264 video and 96 kbps AAC audio. At those rates, an hour uses about 493 MB. Adjust encoding settings in Wcap's own tray menu.
 
 ## Local checks
 
-After setup, run these commands in the extracted folder. The last check requires Whisper and uses generated silence.
+Run these commands in the extracted folder after setup. The last check requires Whisper and runs on silence.
 
 ```bat
 .venv\Scripts\python.exe panel.py --test-ui
+.venv\Scripts\python.exe -m unittest test_clips
 .venv\Scripts\python.exe live.py --check
 ```
 
-This project is independent of Wcap, Zoom and OpenAI. Third-party software and model files retain their respective licenses.
+## Credits
+
+**[Mohit Garg](https://github.com/mohitgargcanada-max)** created WCap Whisper, the Windows companion that brings together the recording panel, floating controls, monitor selection, pause and resume, meeting files and local transcription.
+
+**[Mārtiņš Možeiko (@mmozeiko)](https://github.com/mmozeiko)** created the original [Wcap recording engine](https://github.com/mmozeiko/wcap). It handles screen capture, audio capture and MP4 encoding. Setup downloads the unmodified executable separately. Wcap's source is available under [the Unlicense](https://github.com/mmozeiko/wcap/blob/master/LICENSE).
+
+This independent project also uses FFmpeg, faster-whisper, Whisper and PyAudioWPatch. Third-party software and models retain their respective licenses.
